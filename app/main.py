@@ -2,15 +2,18 @@ import os
 import logging
 from typing import Optional
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Body
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 from app.extractors.tesseract_runtime import tesseract_status
 
 try:
     from app.models.schemas import ExtractionResponse, ExtractionRequest
     from app.extractors.hybrid_engine import extract_text_and_pages
+    from app.pdf_tools.pdf_unlock import InvalidPdfError, PdfPasswordRequiredError, unlock_pdf
 except (ImportError, ValueError):
     from models.schemas import ExtractionResponse, ExtractionRequest
     from extractors.hybrid_engine import extract_text_and_pages
+    from pdf_tools.pdf_unlock import InvalidPdfError, PdfPasswordRequiredError, unlock_pdf
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,6 +44,34 @@ async def health_check():
         "version": "1.0.0",
         "tesseract": tesseract_status(),
     }
+
+
+@app.post("/pdf/unlock")
+async def unlock_document(file: UploadFile = File(...)):
+    """
+    Devuelve el PDF sin protección (cifrado con clave de propietario / permisos restringidos)
+    para que el backend pueda separar y unir sus hojas. Un PDF sin protección vuelve tal cual.
+    La cabecera `X-Pdf-Unlocked` indica si hizo falta desbloquearlo.
+    """
+    pdf_bytes = await file.read()
+    if not pdf_bytes or len(pdf_bytes) < 5:
+        raise HTTPException(status_code=400, detail="El archivo PDF está vacío o corrupto")
+
+    try:
+        unlocked, changed = unlock_pdf(pdf_bytes)
+    except PdfPasswordRequiredError:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "PDF_PASSWORD_REQUIRED", "message": "El PDF pide contraseña para abrirse"},
+        )
+    except InvalidPdfError as error:
+        raise HTTPException(status_code=400, detail=f"El archivo no es un PDF válido: {error}")
+
+    return Response(
+        content=unlocked,
+        media_type="application/pdf",
+        headers={"X-Pdf-Unlocked": "true" if changed else "false"},
+    )
 
 
 @app.post("/extract", response_model=ExtractionResponse)

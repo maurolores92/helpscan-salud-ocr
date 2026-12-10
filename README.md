@@ -23,6 +23,21 @@ y la estructuración de datos (tipo, título, resumen, atributos) las realiza la
 La respuesta incluye `processing_mode` (`full` | `limited` | `batch`) y `page_texts` (texto de cada hoja, en orden).
 Las hojas con texto digital nunca pasan por OCR.
 
+## Desbloqueo de PDFs protegidos
+
+`POST /pdf/unlock` (multipart, campo `file`) devuelve el PDF sin cifrado. Lo usa el backend antes de separar o unir hojas:
+pdf-lib no descifra, y con un PDF protegido (por ejemplo, documentos firmados con permisos de edición restringidos)
+las hojas generadas salían en blanco.
+
+- `200` con el PDF (`application/pdf`). La cabecera `X-Pdf-Unlocked` indica si hizo falta desbloquearlo
+  (`false`: el PDF no estaba protegido y vuelve tal cual).
+- `422` (`PDF_PASSWORD_REQUIRED`) si el PDF pide contraseña para abrirse.
+- `400` si el archivo no es un PDF válido.
+
+El backend trabaja sobre esa copia en memoria: el archivo original guardado no se modifica.
+
+Tests: `venv\Scripts\python.exe -m unittest discover tests`
+
 ## Ejecución Local
 
 ### Recomendado: Docker (Tesseract incluido)
